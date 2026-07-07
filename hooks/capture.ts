@@ -22,7 +22,14 @@ export async function flushMessages(
   api: OpenClawPluginApi,
   state: PluginState,
   messages: unknown[],
-  ctx: { sessionKey?: string; agentId?: string; sessionId?: string; messageProvider?: string },
+  ctx: {
+    sessionKey?: string;
+    agentId?: string;
+    sessionId?: string;
+    messageProvider?: string;
+    /** Sender identity for channel-originated runs, populated by the host. */
+    senderId?: string;
+  },
 ): Promise<number> {
   if (!messages?.length) return 0;
 
@@ -76,6 +83,16 @@ export async function flushMessages(
 
   const newRawMessages = messages.slice(startIndex);
 
+  // Hook-context sender for channel-originated runs. The host stopped embedding
+  // the "Conversation info" block in message content, so per-message extraction
+  // rarely fires; ctx.senderId is the reliable identity for the triggering
+  // sender. Not used for subagent sessions — their "user" messages are
+  // agent-authored task prompts, not the human's words.
+  const ctxSenderId =
+    !isSubagent && typeof ctx.senderId === "string" && ctx.senderId.length > 0
+      ? ctx.senderId
+      : undefined;
+
   // Pre-resolve participant peers for all unique sender IDs in this batch
   const senderIds = new Set<string>();
   let lastSenderId: string | undefined;
@@ -95,6 +112,11 @@ export async function flushMessages(
       api.logger.debug?.(`[honcho] User message without sender_id (hasConvInfo=${hasConvInfo}, contentLen=${rawContent.length})`);
     }
   }
+  if (ctxSenderId && userMsgCount > 0) {
+    senderIds.add(ctxSenderId);
+    // Per-message extraction is more precise when present; ctx is the fallback.
+    lastSenderId = lastSenderId ?? ctxSenderId;
+  }
   if (senderIds.size > 0) {
     api.logger.debug?.(`[honcho] Resolved ${senderIds.size} unique sender(s) from ${userMsgCount} user message(s)`);
   }
@@ -108,6 +130,10 @@ export async function flushMessages(
   }
 
   const defaultParticipantPeer = await state.getParticipantPeer();
+  // User messages whose content carries no sender block fall back to the
+  // hook-context sender (when known) instead of the catch-all owner peer.
+  const fallbackParticipantPeer =
+    (ctxSenderId ? resolvedPeers.get(ctxSenderId) : undefined) ?? defaultParticipantPeer;
 
   // Build peer configs: default owner + all resolved participant peers + agent + parent
   const peerConfigMap = new Map<string, { observeMe: boolean; observeOthers: boolean }>();
@@ -129,7 +155,7 @@ export async function flushMessages(
 
   const extracted = extractMessages(
     newRawMessages,
-    defaultParticipantPeer,
+    fallbackParticipantPeer,
     agentPeer,
     state.cfg.noisePatterns,
     (senderId) => resolvedPeers.get(senderId),
