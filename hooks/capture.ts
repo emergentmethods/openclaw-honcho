@@ -94,19 +94,6 @@ export async function flushMessages(
 
   const newRawMessages = messages.slice(startIndex);
 
-  // TEMPORARY diagnostic probe (remove once sender attribution is verified):
-  // logs what the hook context actually carries so we can see why senderId
-  // may be missing on some host paths.
-  api.logger.info(
-    `[honcho] capture ctx probe: ${JSON.stringify({
-      senderId: (ctx as Record<string, unknown>).senderId,
-      trigger: (ctx as Record<string, unknown>).trigger,
-      channelId: (ctx as Record<string, unknown>).channelId,
-      cachedSender: ctx.sessionKey ? lastSenderBySessionKey.get(ctx.sessionKey) : undefined,
-      keys: Object.keys(ctx),
-    })}`,
-  );
-
   // Hook-context sender for channel-originated runs. The host stopped embedding
   // the "Conversation info" block in message content, so per-message extraction
   // rarely fires; ctx.senderId is the reliable identity for the triggering
