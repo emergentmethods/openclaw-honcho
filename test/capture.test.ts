@@ -253,3 +253,120 @@ describe("flushMessages batching", () => {
     expect(session.metadata.lastSavedIndex).toBe(100);
   });
 });
+
+describe("flushMessages sender attribution via hook context", () => {
+  function createAttributionState() {
+    const session = {
+      metadata: {} as CapturedMeta,
+      getMetadata: vi.fn(async () => session.metadata),
+      setMetadata: vi.fn(async (next: CapturedMeta) => {
+        session.metadata = next;
+      }),
+      addPeers: vi.fn(async () => undefined),
+      addMessages: vi.fn(async () => undefined),
+    };
+
+    const makePeer = (id: string) => ({
+      id,
+      message: vi.fn((text: string) => ({ peerId: id, text })),
+    });
+    const ownerPeer = makePeer("owner");
+    const agentPeer = makePeer("agent-main");
+
+    const state = {
+      cfg: {
+        noisePatterns: [],
+        ownerObserveOthers: false,
+        crossSessionSearch: true,
+        workspaceId: "openclaw",
+        baseUrl: "https://api.honcho.dev",
+      },
+      honcho: {
+        session: vi.fn(async () => session),
+      },
+      turnStartIndex: new Map<string, number>(),
+      ensureInitialized: vi.fn(async () => undefined),
+      getAgentPeer: vi.fn(async () => agentPeer),
+      getParticipantPeer: vi.fn(async (senderId?: string) =>
+        senderId ? makePeer(senderId) : ownerPeer,
+      ),
+      resolveDefaultAgentId: vi.fn(() => "main"),
+    } as unknown as PluginState;
+
+    return { state, session };
+  }
+
+  it("attributes plain user messages to ctx.senderId instead of the owner peer", async () => {
+    const { state, session } = createAttributionState();
+    const api = { logger: loggerStub() } as never;
+
+    await flushMessages(
+      api,
+      state,
+      [
+        { role: "user", content: "how can I access your dashboard?", timestamp: 1 },
+        { role: "assistant", content: "via port-forward", timestamp: 2 },
+      ],
+      {
+        sessionKey: "agent:main:discord:channel:c-1",
+        agentId: "main",
+        senderId: "discord-user-1",
+      },
+    );
+
+    const saved = session.addMessages.mock.calls[0]?.[0] as Array<{ peerId: string }>;
+    expect(saved.map((m) => m.peerId)).toEqual(["discord-user-1", "agent-main"]);
+    expect(session.metadata.participantSenderId).toBe("discord-user-1");
+    const peerIds = (session.addPeers.mock.calls[0]?.[0] as Array<[string, unknown]>).map(
+      ([id]) => id,
+    );
+    expect(peerIds).toContain("discord-user-1");
+  });
+
+  it("prefers the per-message metadata sender over ctx.senderId when present", async () => {
+    const { state, session } = createAttributionState();
+    const api = { logger: loggerStub() } as never;
+
+    await flushMessages(
+      api,
+      state,
+      [
+        {
+          role: "user",
+          content: `${metadataBlock({ sender_id: "U-alice" })}\n\nhi`,
+          timestamp: 1,
+        },
+        { role: "user", content: "no metadata here", timestamp: 2 },
+      ],
+      {
+        sessionKey: "agent:main:discord:group:c-2",
+        agentId: "main",
+        senderId: "discord-user-2",
+      },
+    );
+
+    const saved = session.addMessages.mock.calls[0]?.[0] as Array<{ peerId: string }>;
+    expect(saved.map((m) => m.peerId)).toEqual(["U-alice", "discord-user-2"]);
+    expect(session.metadata.participantSenderId).toBe("U-alice");
+  });
+
+  it("ignores ctx.senderId for subagent sessions", async () => {
+    const { state, session } = createAttributionState();
+    const api = { logger: loggerStub() } as never;
+
+    await flushMessages(
+      api,
+      state,
+      [{ role: "user", content: "[Subagent Context] do the task", timestamp: 1 }],
+      {
+        sessionKey: "agent:main:subagent:task-1",
+        agentId: "main",
+        senderId: "discord-user-3",
+      },
+    );
+
+    const saved = session.addMessages.mock.calls[0]?.[0] as Array<{ peerId: string }>;
+    expect(saved.map((m) => m.peerId)).toEqual(["owner"]);
+    expect(session.metadata).not.toHaveProperty("participantSenderId");
+  });
+});
