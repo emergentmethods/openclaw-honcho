@@ -14,6 +14,17 @@ import {
 import { subagentParentMap } from "./subagent.js";
 
 /**
+ * sessionKey → last inbound human sender, recorded from `message_received`.
+ * On some host paths (observed on openclaw 2026.6.11 Discord runs) the
+ * `agent_end` hook context arrives without `senderId`, so capture falls back
+ * to the sender seen when the inbound message was dispatched. The host
+ * documents sessionKey equality between message hooks and agent-runtime hooks.
+ * Exported for tests.
+ */
+export const lastSenderBySessionKey = new Map<string, string>();
+const LAST_SENDER_CACHE_MAX = 1000;
+
+/**
  * Core message capture logic shared by agent_end, before_compaction, and before_reset.
  * Returns the number of new messages saved (or 0 if none).
  * Exported for testability.
@@ -90,9 +101,8 @@ export async function flushMessages(
     `[honcho] capture ctx probe: ${JSON.stringify({
       senderId: (ctx as Record<string, unknown>).senderId,
       trigger: (ctx as Record<string, unknown>).trigger,
-      channel: (ctx as Record<string, unknown>).channel,
       channelId: (ctx as Record<string, unknown>).channelId,
-      hasChannelContext: Boolean((ctx as Record<string, unknown>).channelContext),
+      cachedSender: ctx.sessionKey ? lastSenderBySessionKey.get(ctx.sessionKey) : undefined,
       keys: Object.keys(ctx),
     })}`,
   );
@@ -100,12 +110,15 @@ export async function flushMessages(
   // Hook-context sender for channel-originated runs. The host stopped embedding
   // the "Conversation info" block in message content, so per-message extraction
   // rarely fires; ctx.senderId is the reliable identity for the triggering
-  // sender. Not used for subagent sessions — their "user" messages are
-  // agent-authored task prompts, not the human's words.
-  const ctxSenderId =
-    !isSubagent && typeof ctx.senderId === "string" && ctx.senderId.length > 0
-      ? ctx.senderId
-      : undefined;
+  // sender, with the message_received cache as fallback (agent_end loses
+  // senderId on some host paths). Not used for subagent sessions — their
+  // "user" messages are agent-authored task prompts, not the human's words.
+  const ctxSenderId = isSubagent
+    ? undefined
+    : (typeof ctx.senderId === "string" && ctx.senderId.length > 0
+        ? ctx.senderId
+        : undefined) ??
+      (ctx.sessionKey ? lastSenderBySessionKey.get(ctx.sessionKey) : undefined);
 
   // Pre-resolve participant peers for all unique sender IDs in this batch
   const senderIds = new Set<string>();
@@ -198,6 +211,27 @@ export async function flushMessages(
 }
 
 export function registerCaptureHook(api: OpenClawPluginApi, state: PluginState): void {
+  /**
+   * message_received — record the inbound sender per session so agent_end
+   * capture can attribute user messages even when its own hook context
+   * arrives without senderId (see lastSenderBySessionKey).
+   */
+  api.on("message_received", (_event, mctxRaw) => {
+    // The SDK type stub may lag the host: sessionKey/senderId are documented
+    // on the message hook context but absent from some published typings.
+    const mctx = mctxRaw as { sessionKey?: unknown; senderId?: unknown } | undefined;
+    const sessionKey = typeof mctx?.sessionKey === "string" ? mctx.sessionKey : "";
+    const senderId = typeof mctx?.senderId === "string" ? mctx.senderId : "";
+    if (!sessionKey || !senderId) return;
+    // Refresh insertion order so the cap evicts the least-recent session.
+    lastSenderBySessionKey.delete(sessionKey);
+    lastSenderBySessionKey.set(sessionKey, senderId);
+    if (lastSenderBySessionKey.size > LAST_SENDER_CACHE_MAX) {
+      const oldest = lastSenderBySessionKey.keys().next().value;
+      if (oldest !== undefined) lastSenderBySessionKey.delete(oldest);
+    }
+  });
+
   /**
    * agent_end — primary capture hook. Saves conversation messages after each turn.
    */

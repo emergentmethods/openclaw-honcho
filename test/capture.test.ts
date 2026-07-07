@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { flushMessages } from "../hooks/capture.js";
+import { flushMessages, lastSenderBySessionKey } from "../hooks/capture.js";
 import type { PluginState } from "../state.js";
 
 const SENTINEL = "Conversation info (untrusted metadata):";
@@ -277,5 +277,64 @@ describe("flushMessages sender attribution via hook context", () => {
     const saved = session.addMessages.mock.calls[0]?.[0] as Array<{ peerId: string }>;
     expect(saved.map((m) => m.peerId)).toEqual(["owner"]);
     expect(session.metadata).not.toHaveProperty("participantSenderId");
+  });
+});
+
+describe("flushMessages sender attribution via message_received cache", () => {
+  it("falls back to the cached inbound sender when ctx.senderId is absent", async () => {
+    const { state, session } = (function () {
+      const session = {
+        metadata: {} as CapturedMeta,
+        getMetadata: vi.fn(async () => session.metadata),
+        setMetadata: vi.fn(async (next: CapturedMeta) => {
+          session.metadata = next;
+        }),
+        addPeers: vi.fn(async () => undefined),
+        addMessages: vi.fn(async () => undefined),
+      };
+      const makePeer = (id: string) => ({
+        id,
+        message: vi.fn((text: string) => ({ peerId: id, text })),
+      });
+      const state = {
+        cfg: {
+          noisePatterns: [],
+          ownerObserveOthers: false,
+          crossSessionSearch: true,
+          workspaceId: "openclaw",
+          baseUrl: "https://api.honcho.dev",
+        },
+        honcho: { session: vi.fn(async () => session) },
+        turnStartIndex: new Map<string, number>(),
+        ensureInitialized: vi.fn(async () => undefined),
+        getAgentPeer: vi.fn(async () => makePeer("agent-main")),
+        getParticipantPeer: vi.fn(async (senderId?: string) =>
+          senderId ? makePeer(senderId) : makePeer("owner"),
+        ),
+        resolveDefaultAgentId: vi.fn(() => "main"),
+      } as unknown as PluginState;
+      return { state, session };
+    })();
+    const api = { logger: loggerStub() } as never;
+
+    lastSenderBySessionKey.set("agent:main:discord:channel:c-9", "discord-user-9");
+    try {
+      await flushMessages(
+        api,
+        state,
+        [{ role: "user", content: "plain message, no metadata", timestamp: 1 }],
+        {
+          sessionKey: "agent:main:discord:channel:c-9",
+          agentId: "main",
+          // no senderId — must come from the message_received cache
+        },
+      );
+    } finally {
+      lastSenderBySessionKey.delete("agent:main:discord:channel:c-9");
+    }
+
+    const saved = session.addMessages.mock.calls[0]?.[0] as Array<{ peerId: string }>;
+    expect(saved.map((m) => m.peerId)).toEqual(["discord-user-9"]);
+    expect(session.metadata.participantSenderId).toBe("discord-user-9");
   });
 });
