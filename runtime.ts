@@ -168,7 +168,12 @@ export async function getHonchoMemorySearchManager(
           }
         };
 
-        if (requestedSessionKey) {
+        if (!scopeEnabled) {
+          // crossSessionSearch (the default) promises results "from any session
+          // in the workspace", so search workspace-wide even when the caller
+          // passes the active session key (memory_search always does).
+          collect(await state.honcho.search(query, { limit }));
+        } else if (requestedSessionKey) {
           const exactSession = await state.honcho.session(requestedSessionKey, {
             metadata: { agentId },
           });

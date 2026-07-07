@@ -116,6 +116,17 @@ function createState(baseUrl = "https://api.honcho.dev", { crossSessionSearch = 
     })),
   };
 
+  // Workspace-wide hybrid search, used when crossSessionSearch is enabled.
+  const workspaceSearch = vi.fn(async (query: string) => {
+    const q = query.toLowerCase();
+    return [
+      { id: "msg-1", sessionId: "session-1", content: "Need to remember this" },
+      { id: "msg-2", sessionId: "session-1-child", content: "Child transcript hit" },
+      { id: "msg-3", sessionId: "session-2", content: "Beta\nextra" },
+      { id: "msg-4", sessionId: "other-session", content: "Other result" },
+    ].filter((m) => m.content.toLowerCase().includes(q));
+  });
+
   const state = {
     cfg: {
       workspaceId: "openclaw",
@@ -127,6 +138,7 @@ function createState(baseUrl = "https://api.honcho.dev", { crossSessionSearch = 
     },
     honcho: {
       session: vi.fn(async (sessionId: string) => createSession(sessionId)),
+      search: workspaceSearch,
     } as never,
     participantPeer,
     participantPeers: new Map(),
@@ -203,6 +215,28 @@ describe("Honcho memory runtime", () => {
     });
     expect(file.path).toBe("sessions/other-session.txt");
     expect(file.text).toContain("Other summary");
+  });
+
+  it("searches the whole workspace when crossSessionSearch is true, even with an active session key", async () => {
+    const state = createState();
+
+    const { manager } = await getHonchoMemorySearchManager(state, {
+      agentId: "main",
+      sessionKey: "session-1",
+    });
+
+    // memory_search always passes the active session key; with
+    // crossSessionSearch enabled the query must still reach other sessions.
+    const results = await manager.search("other result", {
+      sessionKey: "session-1",
+      maxResults: 10,
+    });
+
+    expect(results).toHaveLength(1);
+    expect(results[0]?.path).toBe("sessions/other-session.txt");
+    expect(
+      (state.honcho as unknown as { search: ReturnType<typeof vi.fn> }).search,
+    ).toHaveBeenCalled();
   });
 
   it("reads scoped transcript slices and resolves backend metadata", async () => {
