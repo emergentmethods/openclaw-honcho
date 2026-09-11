@@ -73,6 +73,7 @@ Run `openclaw honcho setup` to configure interactively, or set values directly i
 | `disableDefaultNoisePatterns` | `boolean` | `false`           | When `true`, built-in noise patterns are not applied — only `noisePatterns` entries are used. |
 | `crossSessionSearch`   | `boolean`  | `true`                     | Default scope for `memory_search`. `true` = results span every session the participant peer has written to; `false` = scope to the active session. `memory_search` accepts an optional `crossSessionSearch` boolean parameter to override this per-call. |
 | `ownerObserveOthers`   | `boolean`  | `false`                    | Whether the owner peer observes agent messages in Honcho's social model. |
+| `skipReasoningSessionClasses` | `string[]` | `[]` | Session classes (`cron`, `subagent`, `thread`, `chat`, `unknown`) whose messages are stored for search but never derived into facts (each message is sent with `reasoning.enabled=false`). Recommended: `["cron", "subagent"]` so task envelopes and status reports do not become facts about the owner. |
 
 ### Self-Hosted / Local Honcho
 

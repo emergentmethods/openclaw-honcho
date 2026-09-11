@@ -131,6 +131,15 @@ export async function flushMessages(api, state, messages, ctx) {
         if (message)
             extracted.push({ message, rawIndex: startIndex + offset });
     }
+    // Operational sessions (cron runs, subagent tasks, ...) are kept searchable as raw
+    // messages but must not feed the deriver: their task envelopes and status reports
+    // otherwise become "facts" about the owner and the agents. Honcho honours a
+    // per-message reasoning switch, so the session is stored, just never derived.
+    if ((state.cfg.skipReasoningSessionClasses ?? []).includes(sessionClass)) {
+        for (const e of extracted) {
+            e.message = { ...e.message, configuration: { reasoning: { enabled: false } } };
+        }
+    }
     // participantSenderId = last active sender, used by tools to resolve the
     // session's current participant peer. Named "sender" (not "peer") to
     // distinguish raw channel IDs from resolved Honcho peer IDs.

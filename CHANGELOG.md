@@ -2,6 +2,11 @@
 
 All notable changes to `@honcho-ai/openclaw-honcho` will be documented in this file.
 
+## [Unreleased] - EM fork
+
+### Added
+- **`skipReasoningSessionClasses`**: session classes (`cron`, `subagent`, ...) whose messages are still saved to Honcho for raw search but sent with `reasoning.enabled=false`, so the deriver never turns task envelopes and status reports into facts about the owner or the agents.
+
 ## [1.5.5] - 2026-08-24
 
 ### Fixed

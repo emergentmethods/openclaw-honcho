@@ -18,7 +18,12 @@ export type HonchoConfig = {
   disableDefaultNoisePatterns: boolean;
   ownerObserveOthers: boolean;
   crossSessionSearch: boolean;
+  /** Session classes whose messages are stored but never derived into facts. */
+  skipReasoningSessionClasses: SkipReasoningSessionClass[];
 };
+
+export const SKIP_REASONING_SESSION_CLASSES = ["cron", "subagent", "thread", "chat", "unknown"] as const;
+export type SkipReasoningSessionClass = (typeof SKIP_REASONING_SESSION_CLASSES)[number];
 
 /**
  * Resolve environment variable references in config values.
@@ -81,6 +86,17 @@ export const honchoConfigSchema = {
       disableDefaultNoisePatterns,
       ownerObserveOthers: typeof cfg.ownerObserveOthers === "boolean" ? cfg.ownerObserveOthers : false,
       crossSessionSearch: typeof cfg.crossSessionSearch === "boolean" ? cfg.crossSessionSearch : true,
+      skipReasoningSessionClasses: Array.isArray(cfg.skipReasoningSessionClasses)
+        ? [
+            ...new Set(
+              (cfg.skipReasoningSessionClasses as unknown[]).filter(
+                (c): c is SkipReasoningSessionClass =>
+                  typeof c === "string" &&
+                  (SKIP_REASONING_SESSION_CLASSES as readonly string[]).includes(c),
+              ),
+            ),
+          ]
+        : [],
     };
   },
 };

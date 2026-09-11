@@ -37,6 +37,7 @@ function createMockState(): { state: PluginState; session: SessionStub } {
       noisePatterns: [],
       ownerObserveOthers: false,
       crossSessionSearch: true,
+      skipReasoningSessionClasses: [],
       workspaceId: "openclaw",
       baseUrl: "https://api.honcho.dev",
     },
@@ -150,6 +151,46 @@ describe("flushMessages metadata", () => {
       );
       expect(session.metadata.sessionClass).toBe("subagent");
       expect(session.metadata.isSubagent).toBe(true);
+    }
+  });
+
+  it("flags messages of skipReasoningSessionClasses with reasoning disabled", async () => {
+    {
+      const { state, session } = createMockState();
+      (state.cfg as { skipReasoningSessionClasses: string[] }).skipReasoningSessionClasses = [
+        "cron",
+        "subagent",
+      ];
+      const api = { logger: loggerStub() } as never;
+      await flushMessages(
+        api,
+        state,
+        [
+          { role: "user", content: "[cron-task] sweep the cluster", timestamp: 1 },
+          { role: "assistant", content: "Both clusters healthy.", timestamp: 2 },
+        ],
+        { sessionKey: "agent:main:cron:sweep:run:1", agentId: "main" },
+      );
+      const saved = session.addMessages.mock.calls[0]?.[0] as Array<{
+        configuration?: { reasoning?: { enabled?: boolean } };
+      }>;
+      expect(saved).toHaveLength(2);
+      for (const m of saved) expect(m.configuration?.reasoning?.enabled).toBe(false);
+    }
+    {
+      const { state, session } = createMockState();
+      (state.cfg as { skipReasoningSessionClasses: string[] }).skipReasoningSessionClasses = [
+        "cron",
+      ];
+      const api = { logger: loggerStub() } as never;
+      await flushMessages(
+        api,
+        state,
+        [{ role: "user", content: "remember this", timestamp: 1 }],
+        { sessionKey: "agent:main:discord:channel:1", agentId: "main" },
+      );
+      const saved = session.addMessages.mock.calls[0]?.[0] as Array<{ configuration?: unknown }>;
+      expect(saved[0].configuration).toBeUndefined();
     }
   });
 

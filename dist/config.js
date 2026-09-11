@@ -7,6 +7,7 @@ export const DEFAULT_NOISE_PATTERNS = [
     "Execute your Session Startup sequence now",
     "Queued messages from",
 ];
+export const SKIP_REASONING_SESSION_CLASSES = ["cron", "subagent", "thread", "chat", "unknown"];
 /**
  * Resolve environment variable references in config values.
  * Supports ${ENV_VAR} syntax.
@@ -64,6 +65,12 @@ export const honchoConfigSchema = {
             disableDefaultNoisePatterns,
             ownerObserveOthers: typeof cfg.ownerObserveOthers === "boolean" ? cfg.ownerObserveOthers : false,
             crossSessionSearch: typeof cfg.crossSessionSearch === "boolean" ? cfg.crossSessionSearch : true,
+            skipReasoningSessionClasses: Array.isArray(cfg.skipReasoningSessionClasses)
+                ? [
+                    ...new Set(cfg.skipReasoningSessionClasses.filter((c) => typeof c === "string" &&
+                        SKIP_REASONING_SESSION_CLASSES.includes(c))),
+                ]
+                : [],
         };
     },
 };
