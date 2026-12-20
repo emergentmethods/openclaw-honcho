@@ -1,5 +1,5 @@
 import { OWNER_ID } from "../state.js";
-import { buildSessionKey, classifySession, isSubagentSession, normalizeSessionKey, extractMessages, extractSenderId, getRawContent, } from "../helpers.js";
+import { buildSessionKey, classifySession, cleanMessageContent, isSubagentSession, normalizeSessionKey, extractMessages, extractSenderId, getRawContent, shouldSkipMessage, } from "../helpers.js";
 import { isMachineInput, readHostSender } from "../identity.js";
 import { subagentParentMap } from "./subagent.js";
 /**
@@ -12,6 +12,18 @@ import { subagentParentMap } from "./subagent.js";
  */
 export const lastSenderBySessionKey = new Map();
 const LAST_SENDER_CACHE_MAX = 1000;
+/**
+ * True for a message `noisePatterns` keeps out of Honcho. Such text is not
+ * saved, so it must not decide who a session's participant is either: a
+ * command or an automatic notice can carry the identity of someone who is not
+ * the person the thread is working for (an approver, for one).
+ */
+export function isNoiseMessage(msg, noisePatterns) {
+    if (!noisePatterns?.length)
+        return false;
+    const content = cleanMessageContent(getRawContent(msg)).trim();
+    return content.length > 0 && shouldSkipMessage(content, noisePatterns);
+}
 /**
  * Core message capture logic shared by agent_end, before_compaction, and before_reset.
  * Returns the number of new messages saved (or 0 if none).
@@ -87,6 +99,9 @@ export async function flushMessages(api, state, messages, ctx) {
             continue;
         const m = msg;
         if (m.role !== "user")
+            continue;
+        // Text that is not saved does not name the session's participant.
+        if (isNoiseMessage(msg, state.cfg.noisePatterns))
             continue;
         userMsgCount++;
         const rawContent = getRawContent(msg);
@@ -242,11 +257,14 @@ export function registerCaptureHook(api, state) {
         if (!sessionKey || isSubagentSession({ sessionKey }))
             return;
         // Messages with no recorded author (sub-agent reports, exec and cron
-        // events, slash commands) leave the note alone, so a report arriving in a
-        // person's thread keeps that person's context.
+        // events) leave the note alone, so a report arriving in a person's thread
+        // keeps that person's context. So does text `noisePatterns` drops: it can
+        // carry someone else's identity (an approver's command, a notice sent in
+        // their name) without that person becoming who the thread is for.
         const hostSender = readHostSender(message);
-        if (hostSender)
+        if (hostSender && !isNoiseMessage(message, state.cfg.noisePatterns)) {
             state.sessionSenders.set(sessionKey, hostSender.senderId);
+        }
     });
     /**
      * agent_end — primary capture hook. Saves conversation messages after each turn.

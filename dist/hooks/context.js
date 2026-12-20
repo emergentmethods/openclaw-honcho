@@ -14,16 +14,20 @@ export function registerContextHook(api, state) {
             // run yet for this turn, so session metadata still reflects the previous
             // speaker. In shared threads this would otherwise build context against
             // the prior participant's representation whenever the speaker changes.
-            // The inline block only exists on old hosts; current ones give the run's
-            // sender in the hook context (channels) or on the stored message
-            // (operator UI turns, noted by the before_message_write hook).
-            const currentSenderId = extractSenderId(event.prompt);
-            const participantPeer = currentSenderId
-                ? await state.getParticipantPeer(currentSenderId)
+            // Current hosts give the run's sender in the hook context (channels) or
+            // on the stored message (operator UI turns, noted by the
+            // before_message_write hook). The inline block in the prompt is read
+            // only when the host gave neither: it is text, which anyone can paste.
+            const runSenderId = ctx.senderId;
+            const hostKnowsSender = (typeof runSenderId === "string" && runSenderId.length > 0) ||
+                state.sessionSenders.get(ctx.sessionKey) !== undefined;
+            const inlineSenderId = hostKnowsSender ? undefined : extractSenderId(event.prompt);
+            const participantPeer = inlineSenderId
+                ? await state.getParticipantPeer(inlineSenderId)
                 : await state.resolveCurrentParticipantPeer({
                     sessionKey: ctx.sessionKey,
                     agentId,
-                    senderId: ctx.senderId,
+                    senderId: runSenderId,
                 });
             const sections = [];
             if (isSubagent) {
