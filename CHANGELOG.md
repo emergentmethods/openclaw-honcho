@@ -4,6 +4,11 @@ All notable changes to `@honcho-ai/openclaw-honcho` will be documented in this f
 
 ## [Unreleased] - EM fork
 
+### Fixed
+- **Operator UI turns saved under `owner`**: a person signed in to a browser operator UI (Control UI, or another client behind the gateway's sign-in) had their messages saved under the catch-all `owner` peer and `owner`'s memory injected, because such runs carry no `senderId` in the hook context. The plugin now reads the author the host records on each stored user message (`__openclaw.senderIdentity`: a gateway profile, or a channel-observed sender) for capture, and notes it at `before_message_write` so context injection and the tools' default person are right on the turn itself, also when the speaker changes in a shared thread. A gateway profile id is a peers-file key like any `sender_id`. Nothing is read from message text.
+- **Machine input filed under a person**: user-role input no person typed (`provenance.kind` `inter_session` or `internal_system`: sub-agent reports, exec and cron events) no longer inherits the run's or the cached channel sender; it goes to the default peer.
+- **Injected context one speaker late on channel turns**: `before_prompt_build` now uses the run's `senderId` before the session's saved participant.
+
 ### Added
 - **`skipReasoningSessionClasses`**: session classes (`cron`, `subagent`, ...) whose messages are still saved to Honcho for raw search but sent with `reasoning.enabled=false`, so the deriver never turns task envelopes and status reports into facts about the owner or the agents.
 

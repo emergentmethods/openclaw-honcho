@@ -34,7 +34,11 @@ export function registerSessionTool(api, state) {
             });
             const participantPeer = about
                 ? await state.getParticipantPeer(about)
-                : await state.resolveSessionParticipantPeer(sessionKey);
+                : await state.resolveCurrentParticipantPeer({
+                    sessionKey: toolCtx.sessionKey,
+                    agentId: toolCtx.agentId,
+                    senderId: toolCtx.requesterSenderId,
+                });
             try {
                 const session = await state.honcho.session(sessionKey);
                 const context = await session.context({

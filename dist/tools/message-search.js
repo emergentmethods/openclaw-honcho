@@ -1,5 +1,4 @@
 import { Type } from "@sinclair/typebox";
-import { buildSessionKey } from "../helpers.js";
 export function registerMessageSearchTool(api, state) {
     api.registerTool((toolCtx) => ({
         name: "honcho_search_messages",
@@ -57,7 +56,11 @@ export function registerMessageSearchTool(api, state) {
             if (from === "user") {
                 const participantPeer = about
                     ? await state.getParticipantPeer(about)
-                    : await state.resolveSessionParticipantPeer(buildSessionKey({ sessionKey: toolCtx.sessionKey, agentId: toolCtx.agentId }));
+                    : await state.resolveCurrentParticipantPeer({
+                        sessionKey: toolCtx.sessionKey,
+                        agentId: toolCtx.agentId,
+                        senderId: toolCtx.requesterSenderId,
+                    });
                 messages = await participantPeer.search(query, searchOpts);
             }
             else if (from === "agent") {

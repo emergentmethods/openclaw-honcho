@@ -8,6 +8,8 @@ import { Honcho, type Peer } from "@honcho-ai/sdk";
 // @ts-ignore - resolved by openclaw runtime
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { honchoConfigSchema, type HonchoConfig } from "./config.js";
+import { buildSessionKey } from "./helpers.js";
+import { SessionSenders } from "./identity.js";
 import {
   PeersPersister,
   loadPeersFileSync,
@@ -60,6 +62,19 @@ export type PluginState = {
   /** Resolve the participant peer for a session by reading participantSenderId from session metadata.
    * Falls back to default "owner" peer if no metadata found. */
   resolveSessionParticipantPeer: (sessionKey: string) => Promise<Peer>;
+  /** OpenClaw session key → last person the host recorded as writing there (in memory). */
+  sessionSenders: SessionSenders;
+  /**
+   * The person a turn is about when the caller names nobody: the run's own
+   * sender, else the last host-recorded author in this session, else the
+   * session's persisted participant, else the default "owner" peer.
+   * `sessionKey` is the OpenClaw session key, not the Honcho session id.
+   */
+  resolveCurrentParticipantPeer: (params: {
+    sessionKey?: string;
+    agentId?: string;
+    senderId?: string;
+  }) => Promise<Peer>;
   /** Returns true if the given honcho peer ID belongs to a known participant peer. */
   isParticipantPeerId: (peerId: string) => boolean;
   resolveDefaultAgentId: () => string;
@@ -108,6 +123,8 @@ export function createPluginState(api: OpenClawPluginApi): PluginState {
     getAgentPeer,
     getParticipantPeer,
     resolveSessionParticipantPeer,
+    sessionSenders: new SessionSenders(),
+    resolveCurrentParticipantPeer,
     isParticipantPeerId,
     resolveDefaultAgentId,
   };
@@ -195,6 +212,27 @@ export function createPluginState(api: OpenClawPluginApi): PluginState {
       }
     }
     return await getParticipantPeer();
+  }
+
+  async function resolveCurrentParticipantPeer(params: {
+    sessionKey?: string;
+    agentId?: string;
+    senderId?: string;
+  }): Promise<Peer> {
+    // Channel runs carry their sender in the hook/tool context.
+    if (typeof params.senderId === "string" && params.senderId.length > 0) {
+      return await getParticipantPeer(params.senderId);
+    }
+    // Operator UI turns do not: the host records the signed-in person on the
+    // stored message instead (see identity.ts).
+    const noted = state.sessionSenders.get(params.sessionKey);
+    if (noted) return await getParticipantPeer(noted);
+    return await resolveSessionParticipantPeer(
+      buildSessionKey({
+        sessionKey: params.sessionKey,
+        agentId: params.agentId ?? resolveDefaultAgentId(),
+      }),
+    );
   }
 
   function isParticipantPeerId(peerId: string): boolean {

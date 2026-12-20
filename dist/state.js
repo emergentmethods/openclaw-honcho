@@ -5,6 +5,8 @@
  */
 import { Honcho } from "@honcho-ai/sdk";
 import { honchoConfigSchema } from "./config.js";
+import { buildSessionKey } from "./helpers.js";
+import { SessionSenders } from "./identity.js";
 import { PeersPersister, loadPeersFileSync, resolvePeersFilePath, resolveParticipantPeerId, } from "./peers.js";
 export const OWNER_ID = "owner";
 export const LEGACY_PEER_ID = "openclaw";
@@ -55,6 +57,8 @@ export function createPluginState(api) {
         getAgentPeer,
         getParticipantPeer,
         resolveSessionParticipantPeer,
+        sessionSenders: new SessionSenders(),
+        resolveCurrentParticipantPeer,
         isParticipantPeerId,
         resolveDefaultAgentId,
     };
@@ -139,6 +143,21 @@ export function createPluginState(api) {
             }
         }
         return await getParticipantPeer();
+    }
+    async function resolveCurrentParticipantPeer(params) {
+        // Channel runs carry their sender in the hook/tool context.
+        if (typeof params.senderId === "string" && params.senderId.length > 0) {
+            return await getParticipantPeer(params.senderId);
+        }
+        // Operator UI turns do not: the host records the signed-in person on the
+        // stored message instead (see identity.ts).
+        const noted = state.sessionSenders.get(params.sessionKey);
+        if (noted)
+            return await getParticipantPeer(noted);
+        return await resolveSessionParticipantPeer(buildSessionKey({
+            sessionKey: params.sessionKey,
+            agentId: params.agentId ?? resolveDefaultAgentId(),
+        }));
     }
     function isParticipantPeerId(peerId) {
         if (peerId === OWNER_ID)

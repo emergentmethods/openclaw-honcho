@@ -190,7 +190,33 @@ describe("flushMessages: author recorded by the host", () => {
 
     expect(saved()).toEqual([`${ALEX}: my first message`]);
     expect(session.metadata.participantSenderId).toBe(ALEX);
-    expect(state.sessionSenders.get(KEY)).toBe(ALEX);
+  });
+
+  it("does not overwrite a newer speaker when an earlier turn is flushed late", async () => {
+    const { state } = createCaptureState();
+    // Sam's next message was stored (and noted) while Alex's turn was still being saved.
+    state.sessionSenders.set(KEY, SAM);
+
+    await flushMessages({ logger: loggerStub() } as never, state, [uiTurn("alex, earlier", ALEX)], {
+      sessionKey: KEY,
+      agentId: "main",
+    });
+
+    expect(state.sessionSenders.get(KEY)).toBe(SAM);
+  });
+
+  it("notes a sender known only from the run, so later turns with no sender keep that person", async () => {
+    const { state } = createCaptureState();
+    const threadKey = "agent:main:discord:channel:100000000000000009";
+
+    await flushMessages(
+      { logger: loggerStub() } as never,
+      state,
+      [{ role: "user", content: "plain channel message", timestamp: 1 }],
+      { sessionKey: threadKey, agentId: "main", senderId: DISCORD_ALEX },
+    );
+
+    expect(state.sessionSenders.get(threadKey)).toBe(DISCORD_ALEX);
   });
 
   it("saves each person's message under their own peer in a shared thread", async () => {

@@ -1,5 +1,4 @@
 import { Type } from "@sinclair/typebox";
-import { buildSessionKey } from "../helpers.js";
 export function registerSearchTool(api, state) {
     api.registerTool((toolCtx) => ({
         name: "honcho_search_conclusions",
@@ -28,7 +27,11 @@ export function registerSearchTool(api, state) {
             await state.ensureInitialized();
             const participantPeer = about
                 ? await state.getParticipantPeer(about)
-                : await state.resolveSessionParticipantPeer(buildSessionKey({ sessionKey: toolCtx.sessionKey, agentId: toolCtx.agentId }));
+                : await state.resolveCurrentParticipantPeer({
+                    sessionKey: toolCtx.sessionKey,
+                    agentId: toolCtx.agentId,
+                    senderId: toolCtx.requesterSenderId,
+                });
             const representation = await participantPeer.representation({
                 searchQuery: query,
                 searchTopK: topK ?? 10,
