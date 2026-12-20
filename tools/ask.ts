@@ -2,7 +2,6 @@ import { Type } from "@sinclair/typebox";
 // @ts-ignore - resolved by openclaw runtime
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import type { PluginState } from "../state.js";
-import { buildSessionKey } from "../helpers.js";
 
 export function registerAskTool(api: OpenClawPluginApi, state: PluginState): void {
   api.registerTool(
@@ -43,9 +42,11 @@ export function registerAskTool(api: OpenClawPluginApi, state: PluginState): voi
         const agentPeer = await state.getAgentPeer(toolCtx.agentId);
         const participantPeer = about
           ? await state.getParticipantPeer(about)
-          : await state.resolveSessionParticipantPeer(
-              buildSessionKey({ sessionKey: toolCtx.sessionKey, agentId: toolCtx.agentId }),
-            );
+          : await state.resolveCurrentParticipantPeer({
+              sessionKey: toolCtx.sessionKey,
+              agentId: toolCtx.agentId,
+              senderId: toolCtx.requesterSenderId,
+            });
 
         const reasoningLevel = depth === "thorough" ? "high" : "low";
         const answer = await agentPeer.chat(query, {

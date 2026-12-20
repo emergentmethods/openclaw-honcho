@@ -5,12 +5,15 @@ import { OWNER_ID } from "../state.js";
 import {
   buildSessionKey,
   classifySession,
+  cleanMessageContent,
   isSubagentSession,
   normalizeSessionKey,
   extractMessages,
   extractSenderId,
   getRawContent,
+  shouldSkipMessage,
 } from "../helpers.js";
+import { isMachineInput, readHostSender } from "../identity.js";
 import { subagentParentMap } from "./subagent.js";
 
 /**
@@ -23,6 +26,18 @@ import { subagentParentMap } from "./subagent.js";
  */
 export const lastSenderBySessionKey = new Map<string, string>();
 const LAST_SENDER_CACHE_MAX = 1000;
+
+/**
+ * True for a message `noisePatterns` keeps out of Honcho. Such text is not
+ * saved, so it must not decide who a session's participant is either: a
+ * command or an automatic notice can carry the identity of someone who is not
+ * the person the thread is working for (an approver, for one).
+ */
+export function isNoiseMessage(msg: unknown, noisePatterns: string[] | undefined): boolean {
+  if (!noisePatterns?.length) return false;
+  const content = cleanMessageContent(getRawContent(msg)).trim();
+  return content.length > 0 && shouldSkipMessage(content, noisePatterns);
+}
 
 /**
  * Core message capture logic shared by agent_end, before_compaction, and before_reset.
@@ -109,26 +124,38 @@ export async function flushMessages(
         : undefined) ??
       (ctx.sessionKey ? lastSenderBySessionKey.get(ctx.sessionKey) : undefined);
 
-  // Pre-resolve participant peers for all unique sender IDs in this batch
+  // Pre-resolve participant peers for all unique sender IDs in this batch.
+  // Each user message names its own author where it can: the host's record on
+  // the message (the only place a signed-in operator UI user appears), else
+  // the inline block of old hosts. Machine input (sub-agent reports, exec and
+  // cron events) has no human author. Only what is left falls back to the
+  // run's sender.
   const senderIds = new Set<string>();
   let lastSenderId: string | undefined;
+  let lastSenderFromHost = false;
   let userMsgCount = 0;
+  let runSenderMsgCount = 0;
   for (const msg of newRawMessages) {
     if (!msg || typeof msg !== "object") continue;
     const m = msg as Record<string, unknown>;
     if (m.role !== "user") continue;
+    // Text that is not saved does not name the session's participant.
+    if (isNoiseMessage(msg, state.cfg.noisePatterns)) continue;
     userMsgCount++;
     const rawContent = getRawContent(msg);
-    const senderId = extractSenderId(rawContent);
+    const hostSenderId = readHostSender(msg)?.senderId;
+    const senderId = hostSenderId ?? extractSenderId(rawContent);
     if (senderId) {
       senderIds.add(senderId);
       lastSenderId = senderId;
-    } else {
+      lastSenderFromHost = hostSenderId !== undefined;
+    } else if (!isMachineInput(msg)) {
+      runSenderMsgCount++;
       const hasConvInfo = rawContent.includes("Conversation info (untrusted metadata):");
       api.logger.debug?.(`[honcho] User message without sender_id (hasConvInfo=${hasConvInfo}, contentLen=${rawContent.length})`);
     }
   }
-  if (ctxSenderId && userMsgCount > 0) {
+  if (ctxSenderId && runSenderMsgCount > 0) {
     senderIds.add(ctxSenderId);
     // Per-message extraction is more precise when present; ctx is the fallback.
     lastSenderId = lastSenderId ?? ctxSenderId;
@@ -174,12 +201,17 @@ export async function flushMessages(
   type ExtractedMessage = ReturnType<typeof extractMessages>[number];
   const extracted: Array<{ message: ExtractedMessage; rawIndex: number }> = [];
   for (let offset = 0; offset < newRawMessages.length; offset++) {
+    const raw = newRawMessages[offset];
+    const hostSender = readHostSender(raw);
+    const hostPeer = hostSender ? resolvedPeers.get(hostSender.senderId) : undefined;
     const [message] = extractMessages(
-      [newRawMessages[offset]],
-      fallbackParticipantPeer,
+      [raw],
+      // The host's record of the author wins. Machine input never inherits
+      // the run's human sender: it goes to the default peer.
+      hostPeer ?? (isMachineInput(raw) ? defaultParticipantPeer : fallbackParticipantPeer),
       agentPeer,
       state.cfg.noisePatterns,
-      (senderId) => resolvedPeers.get(senderId),
+      hostPeer ? undefined : (senderId) => resolvedPeers.get(senderId),
     );
     if (message) extracted.push({ message, rawIndex: startIndex + offset });
   }
@@ -204,6 +236,11 @@ export async function flushMessages(
   };
   if (lastSenderId) {
     updatedMeta.participantSenderId = lastSenderId;
+    // Keep the in-memory note in step for senders known only here (old
+    // hosts, the run's sender). An author the host recorded was already noted
+    // when the message was stored; noting it again from this late, async flush
+    // could overwrite a newer speaker.
+    if (!isSubagent && !lastSenderFromHost) state.sessionSenders?.set(ctx.sessionKey, lastSenderId);
   }
 
   if (extracted.length === 0) {
@@ -239,13 +276,48 @@ export function registerCaptureHook(api: OpenClawPluginApi, state: PluginState):
     const mctx = mctxRaw as { sessionKey?: unknown; senderId?: unknown } | undefined;
     const sessionKey = typeof mctx?.sessionKey === "string" ? mctx.sessionKey : "";
     const senderId = typeof mctx?.senderId === "string" ? mctx.senderId : "";
-    if (!sessionKey || !senderId) return;
+    if (!sessionKey) return;
+    if (!senderId) {
+      // An inbound turn with no channel sender (operator UI): the sender
+      // cached from an earlier channel message is not this turn's author.
+      lastSenderBySessionKey.delete(sessionKey);
+      return;
+    }
     // Refresh insertion order so the cap evicts the least-recent session.
     lastSenderBySessionKey.delete(sessionKey);
     lastSenderBySessionKey.set(sessionKey, senderId);
     if (lastSenderBySessionKey.size > LAST_SENDER_CACHE_MAX) {
       const oldest = lastSenderBySessionKey.keys().next().value;
       if (oldest !== undefined) lastSenderBySessionKey.delete(oldest);
+    }
+  });
+
+  /**
+   * before_message_write — note who the host recorded as the author of a user
+   * turn, as it is stored. Gateway `chat.send` turns store the user message
+   * before the prompt is built, so context injection and the tools see the
+   * signed-in person on the turn itself. Synchronous by contract: it only
+   * reads the message and never changes or blocks the write.
+   */
+  api.on("before_message_write", (event, wctxRaw) => {
+    const message = (event as { message?: unknown } | undefined)?.message;
+    if (!message || (message as { role?: unknown }).role !== "user") return;
+    const wctx = wctxRaw as { sessionKey?: unknown } | undefined;
+    const sessionKey =
+      typeof wctx?.sessionKey === "string"
+        ? wctx.sessionKey
+        : typeof (event as { sessionKey?: unknown }).sessionKey === "string"
+          ? ((event as { sessionKey?: string }).sessionKey as string)
+          : "";
+    if (!sessionKey || isSubagentSession({ sessionKey })) return;
+    // Messages with no recorded author (sub-agent reports, exec and cron
+    // events) leave the note alone, so a report arriving in a person's thread
+    // keeps that person's context. So does text `noisePatterns` drops: it can
+    // carry someone else's identity (an approver's command, a notice sent in
+    // their name) without that person becoming who the thread is for.
+    const hostSender = readHostSender(message);
+    if (hostSender && !isNoiseMessage(message, state.cfg.noisePatterns)) {
+      state.sessionSenders.set(sessionKey, hostSender.senderId);
     }
   });
 

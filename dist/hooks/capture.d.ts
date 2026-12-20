@@ -10,6 +10,13 @@ import type { PluginState } from "../state.js";
  */
 export declare const lastSenderBySessionKey: Map<string, string>;
 /**
+ * True for a message `noisePatterns` keeps out of Honcho. Such text is not
+ * saved, so it must not decide who a session's participant is either: a
+ * command or an automatic notice can carry the identity of someone who is not
+ * the person the thread is working for (an approver, for one).
+ */
+export declare function isNoiseMessage(msg: unknown, noisePatterns: string[] | undefined): boolean;
+/**
  * Core message capture logic shared by agent_end, before_compaction, and before_reset.
  * Returns the number of new messages saved (or 0 if none).
  * Exported for testability.

@@ -146,7 +146,9 @@ In group chats (Discord, Slack, etc.), the plugin extracts the sender's platform
 - Each OpenClaw agent gets its own Honcho peer (default `agent-{id}`, e.g., `agent-main`).
 - All tools (`honcho_context`, `honcho_ask`, etc.) automatically resolve the correct peer for the current session.
 
-Both message *attribution* (capture) and *context injection* (`before_prompt_build`) read `sender_id` directly from the current inbound message's metadata block, so the right participant peer is used from the very first turn — and on every turn in group chats, even when the speaker changes between turns. Sessions whose channel never emits sender metadata (no `Conversation info` block) stay attributed to `owner`.
+On current OpenClaw the sender comes from the host, not the text: the run's `senderId` for channel messages, and the author the host records on each stored user message (`__openclaw.senderIdentity`) for people signed in to an operator UI, whose key in the peers file is their gateway profile id (the gateway's `users.list` method lists them). User-role input no person typed (sub-agent reports, exec and cron events) goes to `owner`, never to a person.
+
+On older hosts, both message *attribution* (capture) and *context injection* (`before_prompt_build`) read `sender_id` directly from the current inbound message's metadata block, so the right participant peer is used from the very first turn — and on every turn in group chats, even when the speaker changes between turns. Sessions whose channel never emits sender metadata (no `Conversation info` block) stay attributed to `owner`.
 
 ## How it works
 

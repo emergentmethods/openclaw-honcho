@@ -1,5 +1,4 @@
 import { Type } from "@sinclair/typebox";
-import { buildSessionKey } from "../helpers.js";
 export function registerAskTool(api, state) {
     api.registerTool((toolCtx) => ({
         name: "honcho_ask",
@@ -24,7 +23,11 @@ export function registerAskTool(api, state) {
             const agentPeer = await state.getAgentPeer(toolCtx.agentId);
             const participantPeer = about
                 ? await state.getParticipantPeer(about)
-                : await state.resolveSessionParticipantPeer(buildSessionKey({ sessionKey: toolCtx.sessionKey, agentId: toolCtx.agentId }));
+                : await state.resolveCurrentParticipantPeer({
+                    sessionKey: toolCtx.sessionKey,
+                    agentId: toolCtx.agentId,
+                    senderId: toolCtx.requesterSenderId,
+                });
             const reasoningLevel = depth === "thorough" ? "high" : "low";
             const answer = await agentPeer.chat(query, {
                 target: participantPeer,

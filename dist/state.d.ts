@@ -6,6 +6,7 @@
 import { Honcho, type Peer } from "@honcho-ai/sdk";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { type HonchoConfig } from "./config.js";
+import { SessionSenders } from "./identity.js";
 import { PeersPersister } from "./peers.js";
 export declare const OWNER_ID = "owner";
 export declare const LEGACY_PEER_ID = "openclaw";
@@ -43,6 +44,19 @@ export type PluginState = {
     /** Resolve the participant peer for a session by reading participantSenderId from session metadata.
      * Falls back to default "owner" peer if no metadata found. */
     resolveSessionParticipantPeer: (sessionKey: string) => Promise<Peer>;
+    /** OpenClaw session key → last person the host recorded as writing there (in memory). */
+    sessionSenders: SessionSenders;
+    /**
+     * The person a turn is about when the caller names nobody: the run's own
+     * sender, else the last host-recorded author in this session, else the
+     * session's persisted participant, else the default "owner" peer.
+     * `sessionKey` is the OpenClaw session key, not the Honcho session id.
+     */
+    resolveCurrentParticipantPeer: (params: {
+        sessionKey?: string;
+        agentId?: string;
+        senderId?: string;
+    }) => Promise<Peer>;
     /** Returns true if the given honcho peer ID belongs to a known participant peer. */
     isParticipantPeerId: (peerId: string) => boolean;
     resolveDefaultAgentId: () => string;

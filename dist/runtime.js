@@ -103,9 +103,12 @@ export async function getHonchoMemorySearchManager(state, params = {}) {
                 // fall back to the key captured at manager creation for the legacy /
                 // passthrough-tool path.
                 const sessionKey = opts.sessionKey ?? activeSessionKey;
-                const participantPeer = sessionKey
-                    ? await state.resolveSessionParticipantPeer(sessionKey)
-                    : await state.getParticipantPeer();
+                const notedSenderId = state.sessionSenders?.get(sessionKey);
+                const participantPeer = notedSenderId
+                    ? await state.getParticipantPeer(notedSenderId)
+                    : sessionKey
+                        ? await state.resolveSessionParticipantPeer(sessionKey)
+                        : await state.getParticipantPeer();
                 const requested = Number.isFinite(opts.maxResults)
                     ? Number(opts.maxResults)
                     : DEFAULT_SEARCH_RESULTS;
