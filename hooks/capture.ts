@@ -6,6 +6,7 @@ import {
   buildSessionKey,
   classifySession,
   cleanMessageContent,
+  isSkippedSession,
   isSubagentSession,
   normalizeSessionKey,
   extractMessages,
@@ -60,9 +61,15 @@ export async function flushMessages(
   if (!messages?.length) return 0;
 
   const agentId = ctx.agentId ?? state.resolveDefaultAgentId();
-  const sessionKey = buildSessionKey({ sessionKey: ctx.sessionKey, agentId });
   const isSubagent = isSubagentSession(ctx);
   const parentAgentId = isSubagent ? subagentParentMap.get(ctx.sessionKey ?? "") : undefined;
+  // A session of a `skipAgents` agent never reaches Honcho. Every path that
+  // saves messages (agent_end, before_compaction, before_reset) goes through
+  // here, and this runs before the first Honcho call.
+  if (isSkippedSession(state.cfg.skipAgents, { sessionKey: ctx.sessionKey, agentId }, parentAgentId)) {
+    return 0;
+  }
+  const sessionKey = buildSessionKey({ sessionKey: ctx.sessionKey, agentId });
   const openclawSessionKey = normalizeSessionKey(ctx.sessionKey);
   const sessionClass = classifySession(openclawSessionKey);
 

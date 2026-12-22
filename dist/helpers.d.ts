@@ -43,6 +43,25 @@ export declare function buildSessionKey(ctx?: {
     sessionKey?: string;
     agentId?: string;
 }, resolveDefaultAgentId?: () => string): string;
+/**
+ * The agent a canonical session key names (`agent:<agentId>:...`), lowercased.
+ * Null for a key of any other shape.
+ */
+export declare function sessionKeyAgentId(sessionKey?: string): string | null;
+/**
+ * True for a session that must stay out of Honcho because of `skipAgents`.
+ * It is skipped when any agent it can be tied to is listed: the run's agent,
+ * the agent its session key names, or, for a sub-agent run, the agent that
+ * started it. One listed id is enough, so a hook context with a missing or
+ * defaulted agent id cannot let such a session through.
+ *
+ * The starting agent is best effort: callers read it from an in-memory note
+ * that is dropped when the child's turn ends and is gone after a restart.
+ */
+export declare function isSkippedSession(skipAgents: readonly string[] | undefined, ctx: {
+    sessionKey?: string;
+    agentId?: string;
+} | undefined, parentAgentId?: string): boolean;
 export declare function isSubagentSession(ctx?: {
     sessionKey?: string;
 }): boolean;
