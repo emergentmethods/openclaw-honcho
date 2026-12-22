@@ -74,6 +74,24 @@ Run `openclaw honcho setup` to configure interactively, or set values directly i
 | `crossSessionSearch`   | `boolean`  | `true`                     | Default scope for `memory_search`. `true` = results span every session the participant peer has written to; `false` = scope to the active session. `memory_search` accepts an optional `crossSessionSearch` boolean parameter to override this per-call. |
 | `ownerObserveOthers`   | `boolean`  | `false`                    | Whether the owner peer observes agent messages in Honcho's social model. |
 | `skipReasoningSessionClasses` | `string[]` | `[]` | Session classes (`cron`, `subagent`, `thread`, `chat`, `unknown`) whose messages are stored for search but never derived into facts (each message is sent with `reasoning.enabled=false`). Recommended: `["cron", "subagent"]` so task envelopes and status reports do not become facts about the owner. |
+| `skipAgents` | `string[]` | `[]` | Agent ids whose sessions are never sent to Honcho. See [Keeping an agent out of Honcho](#keeping-an-agent-out-of-honcho). |
+
+### Keeping an agent out of Honcho
+
+Some agents work with material that must not reach a memory other agents can search. List them in `skipAgents`:
+
+```json
+"config": { "skipAgents": ["vault"] }
+```
+
+For a session of a listed agent the plugin saves nothing (not at the end of a turn, and not before a compaction or a reset), fetches no memory context, and creates no Honcho session. A session counts as the agent's when the run's agent id or the agent in its session key (`agent:<id>:...`) is listed. A sub-agent run started by a listed agent is skipped as well, because its task text comes from that agent.
+
+Two things this option does not do:
+
+- A report that a listed agent returns to another agent's session is part of that other session and is saved with it.
+- The memory tools still work for a listed agent if its tool policy allows them. Leave them out of that policy.
+
+Messages saved before the agent was listed stay in Honcho until you remove them.
 
 ### Self-Hosted / Local Honcho
 

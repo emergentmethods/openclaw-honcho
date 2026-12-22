@@ -11,6 +11,7 @@ All notable changes to `@honcho-ai/openclaw-honcho` will be documented in this f
 - **Injected context one speaker late on channel turns**: `before_prompt_build` now uses the run's `senderId` before the session's saved participant.
 
 ### Added
+- **`skipAgents`**: agent ids whose sessions are never sent to Honcho. Nothing they say or are told is saved (at `agent_end`, before a compaction or before a reset), no memory context is fetched for them, and no Honcho session is created. A session is skipped when the run's agent, the agent in its session key, or the agent that started a sub-agent run is listed. For an agent whose conversations must not reach a memory that other agents search.
 - **`skipReasoningSessionClasses`**: session classes (`cron`, `subagent`, ...) whose messages are still saved to Honcho for raw search but sent with `reasoning.enabled=false`, so the deriver never turns task envelopes and status reports into facts about the owner or the agents.
 
 ## [1.5.5] - 2026-08-24

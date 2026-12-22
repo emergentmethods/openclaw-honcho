@@ -71,6 +71,14 @@ export const honchoConfigSchema = {
                         SKIP_REASONING_SESSION_CLASSES.includes(c))),
                 ]
                 : [],
+            skipAgents: Array.isArray(cfg.skipAgents)
+                ? [
+                    ...new Set(cfg.skipAgents
+                        .filter((a) => typeof a === "string")
+                        .map((a) => a.trim().toLowerCase())
+                        .filter((a) => a.length > 0)),
+                ]
+                : [],
         };
     },
 };

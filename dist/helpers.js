@@ -98,6 +98,26 @@ export function buildSessionKey(ctx, resolveDefaultAgentId) {
     parts.push(agentId, digest);
     return parts.join("-");
 }
+/**
+ * The agent a canonical session key names (`agent:<agentId>:...`), lowercased.
+ * Null for a key of any other shape.
+ */
+export function sessionKeyAgentId(sessionKey) {
+    const m = /^agent:([^:]+):/.exec(normalizeSessionKey(sessionKey));
+    return m ? m[1].toLowerCase() : null;
+}
+/**
+ * True for a session that must stay out of Honcho because of `skipAgents`.
+ * It is skipped when any agent it can be tied to is listed: the run's agent,
+ * the agent its session key names, or, for a sub-agent run, the agent that
+ * started it. One listed id is enough, so a hook context with a missing or
+ * defaulted agent id cannot let such a session through.
+ */
+export function isSkippedSession(skipAgents, ctx, parentAgentId) {
+    if (!skipAgents?.length)
+        return false;
+    return [ctx?.agentId, sessionKeyAgentId(ctx?.sessionKey), parentAgentId].some((id) => typeof id === "string" && skipAgents.includes(id.trim().toLowerCase()));
+}
 export function isSubagentSession(ctx) {
     return isSubagentSessionKey(ctx?.sessionKey);
 }

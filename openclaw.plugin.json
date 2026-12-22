@@ -80,6 +80,14 @@
         },
         "default": [],
         "description": "Session classes whose messages are saved to Honcho but flagged reasoning.enabled=false, so the deriver never turns them into facts. Recommended: [\"cron\", \"subagent\"]."
+      },
+      "skipAgents": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "default": [],
+        "description": "Agent ids whose sessions are never sent to Honcho: none of their messages is saved, and no memory context is fetched for them. A sub-agent run started by a listed agent is skipped too. The memory tools are not changed, so keep them out of such an agent's tool policy."
       }
     }
   },
@@ -130,6 +138,11 @@
       "label": "Skip fact derivation for session classes",
       "advanced": true,
       "help": "Store cron and subagent sessions for raw message search without deriving facts from them. Default: derive from everything."
+    },
+    "skipAgents": {
+      "label": "Agents kept out of Honcho",
+      "advanced": true,
+      "help": "Sessions of these agents are not saved and get no memory context. Default: none."
     }
   }
 }

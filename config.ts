@@ -20,6 +20,8 @@ export type HonchoConfig = {
   crossSessionSearch: boolean;
   /** Session classes whose messages are stored but never derived into facts. */
   skipReasoningSessionClasses: SkipReasoningSessionClass[];
+  /** Agents whose sessions are never sent to Honcho: nothing saved, no context fetched. Lowercased ids. */
+  skipAgents: string[];
 };
 
 export const SKIP_REASONING_SESSION_CLASSES = ["cron", "subagent", "thread", "chat", "unknown"] as const;
@@ -94,6 +96,16 @@ export const honchoConfigSchema = {
                   typeof c === "string" &&
                   (SKIP_REASONING_SESSION_CLASSES as readonly string[]).includes(c),
               ),
+            ),
+          ]
+        : [],
+      skipAgents: Array.isArray(cfg.skipAgents)
+        ? [
+            ...new Set(
+              (cfg.skipAgents as unknown[])
+                .filter((a): a is string => typeof a === "string")
+                .map((a) => a.trim().toLowerCase())
+                .filter((a) => a.length > 0),
             ),
           ]
         : [],

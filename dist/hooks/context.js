@@ -1,4 +1,5 @@
-import { buildSessionKey, extractSenderId, isSubagentSession } from "../helpers.js";
+import { buildSessionKey, extractSenderId, isSkippedSession, isSubagentSession } from "../helpers.js";
+import { subagentParentMap } from "./subagent.js";
 export function registerContextHook(api, state) {
     api.on("before_prompt_build", async (event, ctx) => {
         if (!event.prompt || event.prompt.length < 5)
@@ -6,6 +7,12 @@ export function registerContextHook(api, state) {
         const agentId = ctx.agentId ?? state.resolveDefaultAgentId();
         const sessionKey = buildSessionKey({ sessionKey: ctx.sessionKey, agentId });
         const isSubagent = isSubagentSession(ctx);
+        // A session of a `skipAgents` agent gets no memory context, and no Honcho
+        // session or peer is created for it.
+        const parentAgentId = isSubagent ? subagentParentMap.get(ctx.sessionKey ?? "") : undefined;
+        if (isSkippedSession(state.cfg.skipAgents, { sessionKey: ctx.sessionKey, agentId }, parentAgentId)) {
+            return;
+        }
         state.turnStartIndex.set(sessionKey, event.messages.length);
         try {
             await state.ensureInitialized();
