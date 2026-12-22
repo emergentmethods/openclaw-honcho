@@ -84,12 +84,14 @@ Some agents work with material that must not reach a memory other agents can sea
 "config": { "skipAgents": ["vault"] }
 ```
 
-For a session of a listed agent the plugin saves nothing (not at the end of a turn, and not before a compaction or a reset), fetches no memory context, and creates no Honcho session. A session counts as the agent's when the run's agent id or the agent in its session key (`agent:<id>:...`) is listed. A sub-agent run started by a listed agent is skipped as well, because its task text comes from that agent.
+For a session of a listed agent the plugin's hooks save nothing (not at the end of a turn, and not before a compaction or a reset), fetch no memory context, and create no Honcho session. A session counts as the agent's when the run's agent id or the agent in its session key (`agent:<id>:...`) is listed.
 
-Two things this option does not do:
+Three things this option does not do:
+
+- It does not reliably cover a sub-agent run that a listed agent *starts* under another agent's id. The first turn of such a run is skipped while the plugin still remembers who started it, but that note is kept in memory only and dropped when the turn ends. If those runs must stay out too, list the child agent as well.
 
 - A report that a listed agent returns to another agent's session is part of that other session and is saved with it.
-- The memory tools still work for a listed agent if its tool policy allows them. Leave them out of that policy.
+- The memory tools still work for a listed agent if its tool policy allows them, and a search through them can create a Honcho session. Leave them out of that policy.
 
 Messages saved before the agent was listed stay in Honcho until you remove them.
 

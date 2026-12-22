@@ -54,6 +54,9 @@ export declare function sessionKeyAgentId(sessionKey?: string): string | null;
  * the agent its session key names, or, for a sub-agent run, the agent that
  * started it. One listed id is enough, so a hook context with a missing or
  * defaulted agent id cannot let such a session through.
+ *
+ * The starting agent is best effort: callers read it from an in-memory note
+ * that is dropped when the child's turn ends and is gone after a restart.
  */
 export declare function isSkippedSession(skipAgents: readonly string[] | undefined, ctx: {
     sessionKey?: string;

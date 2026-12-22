@@ -87,7 +87,7 @@
           "type": "string"
         },
         "default": [],
-        "description": "Agent ids whose sessions are never sent to Honcho: none of their messages is saved, and no memory context is fetched for them. A sub-agent run started by a listed agent is skipped too. The memory tools are not changed, so keep them out of such an agent's tool policy."
+        "description": "Agent ids whose sessions the hooks never send to Honcho: none of their messages is saved, and no memory context is fetched for them. The memory tools are not changed, so keep them out of such an agent's tool policy."
       }
     }
   },
